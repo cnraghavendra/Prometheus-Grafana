@@ -458,3 +458,305 @@ Enable service:
 
 ```bash
 sudo systemctl
+
+
+
+---
+
+# 17. Grafana Alerting Configuration
+
+## 17.1 Overview
+
+Grafana Alerting helps monitor infrastructure metrics and automatically sends notifications when predefined conditions are met.
+
+### Alerting Architecture
+
+```text
+Node Exporter / cAdvisor
+          |
+          v
+      Prometheus
+          |
+          v
+    Grafana Alerting
+          |
+          v
+   Alert Evaluation
+          |
+          v
+ Notification Contact Point
+          |
+          v
+    Email / Slack
+```
+
+### Types of Alerts
+
+1. CPU utilization alert
+2. Memory utilization alert
+3. Disk utilization alert
+4. Docker container memory alert
+5. Prometheus target DOWN alert
+
+## 17.2 Access Grafana Alerting
+
+Open Grafana:
+
+http://localhost:3000
+
+Navigate to:
+
+**Alerting → Alert rules → New alert rule**
+
+## 17.3 Create Prometheus Target DOWN Alert
+
+### Objective
+
+Detect when Prometheus cannot scrape Node Exporter.
+
+### Alert Configuration
+
+| Setting | Value |
+|---|---|
+| Rule name | Prometheus-Target-Down |
+| Folder | Infrastructure |
+| Evaluation group | Infrastructure-Alerts |
+| Evaluation interval | 1 minute |
+| Pending period | 1 minute |
+| Condition | Below 1 |
+
+### PromQL Query
+
+```promql
+up{job="node-exporter"}
+```
+
+### Alert Details
+
+**Summary:**
+
+Node Exporter is DOWN.
+
+**Description:**
+
+Prometheus cannot scrape Node Exporter. Please investigate the monitoring target.
+
+### Expected Behaviour
+
+- UP (1): Target is healthy.
+- DOWN (0): Target is unavailable.
+- Alert fires when the condition remains true for the configured pending period.
+
+## 17.4 Create High CPU Utilization Alert
+
+### Objective
+
+Detect CPU utilization above 80%.
+
+**Rule name:**
+
+```text
+High-CPU-Usage
+```
+
+### PromQL Query
+
+```promql
+100 * (1 - avg by (instance) (
+  rate(node_cpu_seconds_total{mode="idle"}[5m])
+))
+```
+
+### Configuration
+
+| Setting | Value |
+|---|---|
+| Condition | Above 80 |
+| Evaluation interval | 1 minute |
+| Pending period | 5 minutes |
+
+**Expected result:** Alert fires when CPU utilization stays above 80% for five minutes.
+
+## 17.5 Create High Memory Utilization Alert
+
+### Objective
+
+Detect memory utilization above 85%.
+
+**Rule name:**
+
+```text
+High-Memory-Usage
+```
+
+### PromQL Query
+
+```promql
+100 * (
+  1 -
+  node_memory_MemAvailable_bytes
+  /
+  node_memory_MemTotal_bytes
+)
+```
+
+### Configuration
+
+| Setting | Value |
+|---|---|
+| Condition | Above 85 |
+| Evaluation interval | 1 minute |
+| Pending period | 5 minutes |
+
+**Expected result:** Alert fires when memory utilization stays above 85% for five minutes.
+
+## 17.6 Create High Disk Utilization Alert
+
+### Objective
+
+Detect disk utilization above 85%.
+
+**Rule name:**
+
+```text
+High-Disk-Usage
+```
+
+### PromQL Query
+
+```promql
+100 * (
+  1 -
+  node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"}
+  /
+  node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}
+)
+```
+
+### Configuration
+
+| Setting | Value |
+|---|---|
+| Condition | Above 85 |
+| Evaluation interval | 1 minute |
+| Pending period | 5 minutes |
+
+**Expected result:** Alert fires when disk utilization stays above 85% for five minutes.
+
+## 17.7 Create Docker Container Memory Alert
+
+### Objective
+
+Identify Docker containers consuming more than 500 MB of memory.
+
+**Rule name:**
+
+```text
+High-Container-Memory
+```
+
+### PromQL Query
+
+```promql
+container_memory_usage_bytes{image!=""}
+```
+
+### Configuration
+
+| Setting | Value |
+|---|---|
+| Reduce | Last |
+| Condition | Above 524288000 |
+| Evaluation interval | 1 minute |
+| Pending period | 5 minutes |
+
+**Expected result:** Alert fires when a container's memory usage remains above 500 MB for five minutes.
+
+## 17.8 Configure Email Notification Contact Point
+
+### Objective
+
+Send Grafana alert notifications through email.
+
+Navigate to:
+
+**Alerting → Contact points → Add contact point**
+
+### Contact Point Configuration
+
+| Setting | Value |
+|---|---|
+| Name | SRE-Email-Alerts |
+| Integration | Email |
+| Address | Your email address |
+
+### Configure SMTP in Docker Compose
+
+Add the following environment variables to the Grafana service:
+
+```yaml
+environment:
+  - GF_SECURITY_ADMIN_USER=admin
+  - GF_SECURITY_ADMIN_PASSWORD=admin123
+  - GF_SMTP_ENABLED=true
+  - GF_SMTP_HOST=smtp.gmail.com:587
+  - GF_SMTP_USER=your-email@gmail.com
+  - GF_SMTP_PASSWORD=your-google-app-password
+  - GF_SMTP_FROM_ADDRESS=your-email@gmail.com
+  - GF_SMTP_FROM_NAME=Grafana Alerts
+```
+
+**Important:**
+
+- Use a Google App Password instead of your normal Gmail password.
+- Never commit SMTP credentials to GitHub.
+- Store secrets securely in a local environment file or secret manager.
+
+Restart Grafana:
+
+```bash
+docker compose up -d --force-recreate grafana
+```
+
+## 17.9 Configure Notification Policies
+
+Navigate to:
+
+**Alerting → Notification policies**
+
+Steps:
+
+1. Open Notification policies.
+2. Add a notification policy.
+3. Select the contact point `SRE-Email-Alerts`.
+4. Configure matching labels if required.
+5. Save the policy.
+
+## 17.10 Test Grafana Alerts
+
+### Objective
+
+Simulate a Node Exporter failure and verify alert generation.
+
+Stop Node Exporter:
+
+```bash
+docker stop node-exporter
+```
+
+Wait approximately 2–3 minutes.
+
+Check Prometheus targets:
+
+http://localhost:9090/targets
+
+Check Grafana alert rules:
+
+http://localhost:3000/alerting/list
+
+### Alert State Transitions
+
+| State | Description |
+|---|---|
+| Normal | Alert condition is not met |
+| Pending | Alert
